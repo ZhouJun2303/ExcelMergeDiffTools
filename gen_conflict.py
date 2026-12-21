@@ -40,6 +40,10 @@ DEFAULT_DIR = "ConflictTest"
 ATTR_FILE = ".gitattributes"
 ATTR_CONTENT = "*.xlsx binary\n"
 
+SELF_FILES = ("gen_conflict.py", "gen_conflict.bat")
+DEFAULT_LARGE_ROWS = 100000
+DEFAULT_LARGE_CONFLICTS = 500
+MAX_EXTRA_ROWS = 200000
 
 SCENARIO_ORDER = [
     "row",
@@ -52,6 +56,7 @@ SCENARIO_ORDER = [
     "addcol-same",
     "luban",
     "cs",
+    "large",
 ]
 
 SCENARIOS = {
@@ -830,6 +835,219 @@ def _register_add_scenarios():
 _register_add_scenarios()
 
 
+LARGE_HEADERS = ["Key", "名称", "数值", "备注", "类型", "权重", "描述", "标签"]
+LARGE_ADDCOL_HEADERS = ["Key", "名称", "数值", "备注", "类型", "权重"]
+LARGE_COL_CONFLICT_COLUMNS = (2, 3, 5, 6)
+LARGE_FILE_KINDS = [
+    ("大文件-行冲突.xlsx", "row"),
+    ("大文件-列冲突.xlsx", "col"),
+    ("大文件-新增行-不同行.xlsx", "addrow-diff"),
+    ("大文件-新增行-同一行.xlsx", "addrow-same"),
+    ("大文件-新增列-不同列.xlsx", "addcol-diff"),
+    ("大文件-新增列-同一列.xlsx", "addcol-same"),
+    ("大文件-删除行.xlsx", "delrow"),
+    ("大文件-删除列.xlsx", "delcol"),
+]
+LARGE_FILES = [name for name, _ in LARGE_FILE_KINDS]
+LARGE_KIND_BY_FILE = dict(LARGE_FILE_KINDS)
+
+
+def _build_large_scenario():
+    return {
+        "aliases": ["large", "big", "bigfile", "big-file", "excel大文件", "大文件", "大表", "性能", "性能测试", "perf"],
+        "title": "Excel 大文件",
+        "summary": "Excel 大文件（性能测试）：8 张大表，覆盖行冲突/列冲突/新增行/新增列/删除行/删除列，冲突均匀分布全表、从上到下贯穿整张表。",
+        "details": [
+            "大文件-行冲突.xlsx：冲突行从上到下均匀分布，同一行本地改“名称”、线上改“备注” → 行冲突",
+            "大文件-列冲突.xlsx：冲突行从上到下均匀分布，数值/备注/权重/描述 4 列上本地与线上交替修改不同行 → 列冲突",
+            "大文件-新增行-不同行.xlsx：本地/线上在全表不同位置各自新增不同 key 的行 → 无新增冲突",
+            "大文件-新增行-同一行.xlsx：两侧在相同位置新增同 key 行，%d 行值不同 → 新增冲突；另 %d 行值相同 → 两边同增" % (DEFAULT_LARGE_CONFLICTS, DEFAULT_LARGE_CONFLICTS),
+            "大文件-新增列-不同列.xlsx：本地末尾新增“本地扩展”，线上在“名称”后新增“线上扩展”，整列填满全部行 → 无新增列冲突",
+            "大文件-新增列-同一列.xlsx：两侧新增“活动加成”（冲突行值不同）和“共同备注”（值相同）→ 新增列冲突 / 两边同增",
+            "大文件-删除行.xlsx：删除冲突从上到下均匀分布，一半本地删/线上改，一半线上删/本地改",
+            "大文件-删除列.xlsx：本地删“扩展A”“扩展C”，线上删“扩展B”“扩展D”，并在对方保留列上从上到下改值 → 删列冲突",
+            "每张表默认 %d 行数据、%d 行冲突（均匀分布全表），可用 -n/--extra-rows、-r/--conflict-rows 调整（冲突行数不超过数据行数的一半）"
+            % (DEFAULT_LARGE_ROWS, DEFAULT_LARGE_CONFLICTS),
+        ],
+        "files": {name: None for name in LARGE_FILES},
+    }
+
+
+SCENARIOS["large"] = _build_large_scenario()
+
+
+def _spread_indices(total, count):
+    if count <= 0 or total <= 0:
+        return []
+    count = min(count, total)
+    return [int((i + 0.5) * total / count) for i in range(count)]
+
+
+def _large_row(i):
+    return [
+        "x%d" % i,
+        "道具%d" % i,
+        str(i),
+        "备注%d" % i,
+        "Food" if i % 2 else "Material",
+        str((i * 7) % 1000),
+        "描述%d" % i,
+        "标签%d" % (i % 10),
+    ]
+
+
+def build_large_version(filename, version, rows_count, conflicts):
+    kind = LARGE_KIND_BY_FILE.get(filename)
+    if kind is None:
+        fatal("未知大文件: %s" % filename)
+
+    if kind == "row":
+        rows = [_large_row(i) for i in range(1, rows_count + 1)]
+        if version != "base":
+            col = 1 if version == "local" else 3
+            fmt = "本地改名称%d" if version == "local" else "线上改备注%d"
+            for n, pos in enumerate(_spread_indices(rows_count, conflicts)):
+                rows[pos][col] = fmt % (n + 1)
+        return {"headers": LARGE_HEADERS, "rows": rows}
+
+    if kind == "col":
+        rows = [_large_row(i) for i in range(1, rows_count + 1)]
+        if version != "base":
+            for n, pos in enumerate(_spread_indices(rows_count, conflicts)):
+                if (n % 2 == 0) != (version == "local"):
+                    continue
+                col = LARGE_COL_CONFLICT_COLUMNS[(n // 2) % len(LARGE_COL_CONFLICT_COLUMNS)]
+                rows[pos][col] = ("本地改%d" if version == "local" else "线上改%d") % (n + 1)
+        return {"headers": LARGE_HEADERS, "rows": rows}
+
+    if kind == "addrow-diff":
+        base = [_large_row(i) for i in range(1, rows_count + 1)]
+        if version == "base":
+            return {"headers": LARGE_HEADERS, "rows": base}
+        positions = _spread_indices(rows_count, conflicts * 2)
+        my_positions = positions[0::2] if version == "local" else positions[1::2]
+        label = "本地新增" if version == "local" else "线上新增"
+        tag = "L" if version == "local" else "R"
+        insert_after = {pos: n for n, pos in enumerate(my_positions)}
+        rows = []
+        for idx, row in enumerate(base):
+            rows.append(row)
+            n = insert_after.get(idx)
+            if n is not None:
+                rows.append([
+                    "x-%s-%d" % (tag, n + 1),
+                    "%s%d" % (label, n + 1),
+                    str(900000 + n),
+                    "新增",
+                    "Food",
+                    str((n * 11) % 1000),
+                    "新增描述%d" % (n + 1),
+                    "新增标签",
+                ])
+        return {"headers": LARGE_HEADERS, "rows": rows}
+
+    if kind == "addrow-same":
+        base = [_large_row(i) for i in range(1, rows_count + 1)]
+        if version == "base":
+            return {"headers": LARGE_HEADERS, "rows": base}
+        insert_after = {pos: n for n, pos in enumerate(_spread_indices(rows_count, conflicts * 2))}
+        rows = []
+        for idx, row in enumerate(base):
+            rows.append(row)
+            n = insert_after.get(idx)
+            if n is not None:
+                if n >= conflicts:
+                    value = "一致新增%d" % (n + 1)
+                else:
+                    value = ("本地新增%d" if version == "local" else "线上新增%d") % (n + 1)
+                rows.append([
+                    "x-add-%d" % (n + 1),
+                    value,
+                    str(800000 + n),
+                    "新增",
+                    "Food",
+                    str((n * 13) % 1000),
+                    "新增描述%d" % (n + 1),
+                    "新增标签",
+                ])
+        return {"headers": LARGE_HEADERS, "rows": rows}
+
+    if kind == "addcol-diff":
+        base_rows = [_large_row(i)[:6] for i in range(1, rows_count + 1)]
+        if version == "base":
+            return {"headers": LARGE_ADDCOL_HEADERS, "rows": base_rows}
+        if version == "local":
+            headers = LARGE_ADDCOL_HEADERS + ["本地扩展"]
+            rows = [row + ["本地L%d" % i] for i, row in enumerate(base_rows, 1)]
+        else:
+            headers = ["Key", "名称", "线上扩展", "数值", "备注", "类型", "权重"]
+            rows = [row[:2] + ["线上R%d" % i] + row[2:] for i, row in enumerate(base_rows, 1)]
+        return {"headers": headers, "rows": rows}
+
+    if kind == "addcol-same":
+        base_rows = [_large_row(i)[:6] for i in range(1, rows_count + 1)]
+        if version == "base":
+            return {"headers": LARGE_ADDCOL_HEADERS, "rows": base_rows}
+        headers = LARGE_ADDCOL_HEADERS + ["活动加成", "共同备注"]
+        conflict_positions = set(_spread_indices(rows_count, conflicts))
+        rows = []
+        for i, row in enumerate(base_rows, 1):
+            if (i - 1) in conflict_positions:
+                bonus = ("本地A%d" if version == "local" else "线上A%d") % i
+            else:
+                bonus = "加成%d" % (i % 5)
+            rows.append(row + [bonus, "一致%d" % (i % 100)])
+        return {"headers": headers, "rows": rows}
+
+    if kind == "delrow":
+        base = [_large_row(i) for i in range(1, rows_count + 1)]
+        if version == "base":
+            return {"headers": LARGE_HEADERS, "rows": base}
+        pos_map = {pos: n for n, pos in enumerate(_spread_indices(rows_count, conflicts))}
+        rows = []
+        for idx, row in enumerate(base):
+            n = pos_map.get(idx)
+            if n is None:
+                rows.append(row)
+            elif n % 2 == 0:
+                if version == "remote":
+                    modified = row[:]
+                    modified[2] = "9%s" % row[2]
+                    modified[3] = "线上改%d" % (n + 1)
+                    rows.append(modified)
+            else:
+                if version == "local":
+                    modified = row[:]
+                    modified[1] = "本地改名%d" % (n + 1)
+                    modified[2] = "8%s" % row[2]
+                    rows.append(modified)
+        return {"headers": LARGE_HEADERS, "rows": rows}
+
+    if kind == "delcol":
+        if version == "base":
+            headers = LARGE_HEADERS + ["扩展A", "扩展B", "扩展C", "扩展D"]
+            rows = []
+            for i in range(1, rows_count + 1):
+                rows.append(_large_row(i) + ["A%d" % i, "B%d" % i, "C%d" % i, "D%d" % i])
+            return {"headers": headers, "rows": rows}
+        conflict_positions = set(_spread_indices(rows_count, conflicts))
+        if version == "local":
+            headers = LARGE_HEADERS + ["扩展B", "扩展D"]
+            rows = []
+            for i in range(1, rows_count + 1):
+                b_val = ("本地改B%d" % i) if (i - 1) in conflict_positions else ("B%d" % i)
+                rows.append(_large_row(i) + [b_val, "D%d" % i])
+        else:
+            headers = LARGE_HEADERS + ["扩展A", "扩展C"]
+            rows = []
+            for i in range(1, rows_count + 1):
+                a_val = ("线上改A%d" % i) if (i - 1) in conflict_positions else ("A%d" % i)
+                rows.append(_large_row(i) + [a_val, "C%d" % i])
+        return {"headers": headers, "rows": rows}
+
+    fatal("未知大文件类型: %s" % kind)
+
+
 class ScriptError(RuntimeError):
     pass
 
@@ -1116,6 +1334,28 @@ def clear_merge_state_files():
                 pass
 
 
+def snapshot_self_edits(entries):
+    snapshot = {}
+    for entry in entries:
+        if entry["status"] in ("??", "!!"):
+            continue
+        rel = entry["path"].replace("\\", "/")
+        if rel not in SELF_FILES:
+            continue
+        src = REPO_ROOT / rel
+        if src.is_file():
+            snapshot[rel] = src.read_bytes()
+    return snapshot
+
+
+def restore_self_edits(snapshot):
+    for rel, data in snapshot.items():
+        try:
+            (REPO_ROOT / rel).write_bytes(data)
+        except OSError:
+            pass
+
+
 def prepare_clean(force, state):
     base_branch = determine_base_branch(state)
     changed = False
@@ -1128,7 +1368,12 @@ def prepare_clean(force, state):
         )
 
     entries = git_status_entries()
-    others = unrelated_dirty(entries, state)
+    # 脚本自身未提交的改动不算脏改动，清理/切分支后要恢复，避免被 checkout -f 丢掉
+    self_edits = snapshot_self_edits(entries)
+    others = [
+        e for e in unrelated_dirty(entries, state)
+        if e["path"].replace("\\", "/") not in SELF_FILES
+    ]
 
     if kind == "merge":
         ours = merge_is_ours()
@@ -1194,6 +1439,7 @@ def prepare_clean(force, state):
         except OSError:
             pass
 
+    restore_self_edits(self_edits)
     return base_branch, changed
 
 
@@ -1261,25 +1507,41 @@ def display_width(value):
     return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text)
 
 
-def style_sheet(ws):
+def _width_sample_rows(total_rows):
+    if total_rows <= 2000:
+        return range(1, total_rows + 1)
+    sample = list(range(1, 31))
+    sample.append(total_rows // 2)
+    sample.append(total_rows)
+    return sample
+
+
+def style_sheet(ws, styled_rows=None):
     thin = Side(style="thin", color="BFBFBF")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
     header_fill = PatternFill("solid", fgColor="4472C4")
     header_font = Font(bold=True, color="FFFFFF")
+    bold_font = Font(bold=True)
+    total_rows = ws.max_row
+    max_col = ws.max_column
+    if styled_rows is None or styled_rows > total_rows:
+        styled_rows = total_rows
+    styled_rows = max(1, styled_rows)
     for cell in ws[1]:
         cell.font = header_font
         cell.fill = header_fill
         cell.alignment = Alignment(horizontal="center", vertical="center")
-    for row in ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=ws.max_column):
+    for row in ws.iter_rows(min_row=1, max_row=styled_rows, max_col=max_col):
         for cell in row:
             cell.border = border
-    for row_index in range(2, ws.max_row + 1):
-        ws.cell(row=row_index, column=1).font = Font(bold=True)
+    for row_index in range(2, styled_rows + 1):
+        ws.cell(row=row_index, column=1).font = bold_font
     ws.freeze_panes = "A2"
-    for col_index in range(1, ws.max_column + 1):
+    sample_rows = _width_sample_rows(total_rows)
+    for col_index in range(1, max_col + 1):
         width = max(
             display_width(ws.cell(row=r, column=col_index).value)
-            for r in range(1, ws.max_row + 1)
+            for r in sample_rows
         )
         ws.column_dimensions[get_column_letter(col_index)].width = min(44, max(10, width + 2))
 
@@ -1299,11 +1561,16 @@ def scenario_rel_files(out_dir_rel, scenario_keys):
     return result
 
 
-def style_luban_sheet(ws, header_rows):
+def style_luban_sheet(ws, header_rows, styled_rows=None):
     thin = Side(style="thin", color="BFBFBF")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
     fills = ["4472C4", "D9E2F3", "F2F2F2", "E2EFDA"]
-    last_header = min(header_rows, ws.max_row)
+    total_rows = ws.max_row
+    max_col = ws.max_column
+    if styled_rows is None or styled_rows > total_rows:
+        styled_rows = total_rows
+    styled_rows = max(1, styled_rows)
+    last_header = min(header_rows, styled_rows)
     for r in range(1, last_header + 1):
         fill = PatternFill("solid", fgColor=fills[(r - 1) % len(fills)])
         for cell in ws[r]:
@@ -1316,16 +1583,19 @@ def style_luban_sheet(ws, header_rows):
                 cell.font = Font(bold=True)
             else:
                 cell.font = Font(color="404040")
-    for row in ws.iter_rows(min_row=header_rows + 1, max_row=ws.max_row, max_col=ws.max_column):
-        for cell in row:
-            cell.border = border
-    for row_index in range(header_rows + 1, ws.max_row + 1):
-        ws.cell(row=row_index, column=1).font = Font(bold=True)
+    if styled_rows > header_rows:
+        for row in ws.iter_rows(min_row=header_rows + 1, max_row=styled_rows, max_col=max_col):
+            for cell in row:
+                cell.border = border
+        bold_font = Font(bold=True)
+        for row_index in range(header_rows + 1, styled_rows + 1):
+            ws.cell(row=row_index, column=1).font = bold_font
     ws.freeze_panes = "A%d" % (header_rows + 1)
-    for col_index in range(1, ws.max_column + 1):
+    sample_rows = _width_sample_rows(total_rows)
+    for col_index in range(1, max_col + 1):
         width = max(
             display_width(ws.cell(row=r, column=col_index).value)
-            for r in range(1, ws.max_row + 1)
+            for r in sample_rows
         )
         ws.column_dimensions[get_column_letter(col_index)].width = min(44, max(10, width + 2))
 
@@ -1338,7 +1608,8 @@ def filler_rows(count, width):
     return rows
 
 
-def write_workbook(path, scenario_key, filename, version_spec, extra_rows):
+def write_workbook(path, scenario_key, filename, version_spec, extra_rows,
+                   styled_rows=None, info_extra=None):
     scenario = SCENARIOS[scenario_key]
     wb = Workbook()
     wb.remove(wb.active)
@@ -1352,17 +1623,23 @@ def write_workbook(path, scenario_key, filename, version_spec, extra_rows):
                 width = len(sheet["rows"][0]) if sheet["rows"] else 1
                 for filler in filler_rows(extra_rows, width):
                     ws.append(filler)
-            style_luban_sheet(ws, int(sheet.get("header_rows", 4)))
+            limit = len(sheet["rows"])
+            if styled_rows is not None:
+                limit = min(limit, styled_rows)
+            style_luban_sheet(ws, int(sheet.get("header_rows", 4)), limit)
     else:
         headers = version_spec["headers"]
         ws = wb.create_sheet("Data")
         ws.append(headers)
         for row in version_spec["rows"]:
-            ws.append(list(row))
+            ws.append(row)
         if extra_rows > 0:
             for filler in filler_rows(extra_rows, len(headers)):
                 ws.append(filler)
-        style_sheet(ws)
+        limit = 1 + len(version_spec["rows"])
+        if styled_rows is not None:
+            limit = min(limit, styled_rows)
+        style_sheet(ws, limit)
 
     info = wb.create_sheet("#说明")
     info.append(["项目", "内容"])
@@ -1380,6 +1657,9 @@ def write_workbook(path, scenario_key, filename, version_spec, extra_rows):
     )
     if extra_rows > 0:
         info.append(["额外填充行", str(extra_rows)])
+    if info_extra:
+        for label, value in info_extra:
+            info.append([label, value])
     info.append(["提示", "以 # 开头的 Sheet 会被合并/对比工具自动跳过，仅作说明。"])
     style_sheet(info)
 
@@ -1395,8 +1675,34 @@ def write_workbook(path, scenario_key, filename, version_spec, extra_rows):
     wb.save(str(path))
 
 
-def write_version_files(out_dir_rel, scenario_keys, version, extra_rows):
+def scenario_extra_rows(scenario_key, extra_rows):
+    if extra_rows is not None:
+        return extra_rows
+    return DEFAULT_LARGE_ROWS if scenario_key == "large" else 0
+
+
+def scenario_conflict_rows(scenario_key, conflict_rows):
+    if scenario_key != "large":
+        return 0
+    return DEFAULT_LARGE_CONFLICTS if conflict_rows is None else conflict_rows
+
+
+def write_version_files(out_dir_rel, scenario_keys, version, extra_rows, conflict_rows):
     for key in scenario_keys:
+        if key == "large":
+            rows_count = scenario_extra_rows(key, extra_rows)
+            conflicts = scenario_conflict_rows(key, conflict_rows)
+            for filename in LARGE_FILES:
+                print("  [生成] %s (%s，%d 行，%d 冲突)" % (filename, version, rows_count, conflicts))
+                spec = build_large_version(filename, version, rows_count, conflicts)
+                target = REPO_ROOT / out_dir_rel / filename
+                write_workbook(
+                    target, key, filename, spec, 0,
+                    styled_rows=1,
+                    info_extra=[["数据行数", str(rows_count)], ["冲突行数", str(conflicts)]],
+                )
+            continue
+        rows = scenario_extra_rows(key, extra_rows)
         for filename, versions in scenario_file_specs(key):
             spec = versions[version]
             target = REPO_ROOT / out_dir_rel / filename
@@ -1405,7 +1711,7 @@ def write_version_files(out_dir_rel, scenario_keys, version, extra_rows):
                 with open(str(target), "w", encoding="utf-8", newline="\n") as text_file:
                     text_file.write(spec["text"])
             else:
-                write_workbook(target, key, filename, spec, extra_rows)
+                write_workbook(target, key, filename, spec, rows)
 
 
 def check_base_dir_empty(base_branch, out_dir_rel):
@@ -1437,10 +1743,27 @@ def clean_existing_targets(out_dir_rel, scenario_keys):
 
 def do_generate(args, scenario_keys):
     out_dir_rel = normalize_dir(args.out_dir)
-    if args.extra_rows < 0:
-        fatal("--extra-rows 不能为负数")
-    if args.extra_rows > 50000:
-        fatal("--extra-rows 过大（最多 50000）")
+    extra_rows = args.extra_rows
+    conflict_rows = args.conflict_rows
+    if extra_rows is not None:
+        if extra_rows < 0:
+            fatal("--extra-rows 不能为负数")
+        if extra_rows > MAX_EXTRA_ROWS:
+            fatal("--extra-rows 过大（最多 %d）" % MAX_EXTRA_ROWS)
+    if conflict_rows is not None and conflict_rows < 0:
+        fatal("--conflict-rows 不能为负数")
+    if "large" in scenario_keys:
+        large_rows = scenario_extra_rows("large", extra_rows)
+        large_conflicts = scenario_conflict_rows("large", conflict_rows)
+        if large_rows < 1:
+            fatal("large 场景数据行数至少为 1")
+        if large_conflicts < 1:
+            fatal("--conflict-rows 至少为 1")
+        if large_conflicts * 2 > large_rows:
+            fatal(
+                "--conflict-rows 过大：冲突行数不能超过数据行数的一半（当前数据行数 %d）"
+                % large_rows
+            )
 
     state = load_state()
     base_branch = determine_base_branch(state)
@@ -1460,19 +1783,19 @@ def do_generate(args, scenario_keys):
     run_git("checkout", "-B", BRANCH_BASE, base_branch, check=True)
     with open(str(REPO_ROOT / attr_rel), "w", encoding="utf-8", newline="\n") as attr_file:
         attr_file.write(ATTR_CONTENT)
-    write_version_files(out_dir_rel, scenario_keys, "base", args.extra_rows)
+    write_version_files(out_dir_rel, scenario_keys, "base", extra_rows, conflict_rows)
     run_git("add", "--", attr_rel, *files, check=True)
     run_git("commit", "-m", "test: conflict-gen %s 基准(base)" % label, check=True)
 
     # 本地分支提交
     run_git("checkout", "-B", BRANCH_LOCAL, BRANCH_BASE, check=True)
-    write_version_files(out_dir_rel, scenario_keys, "local", args.extra_rows)
+    write_version_files(out_dir_rel, scenario_keys, "local", extra_rows, conflict_rows)
     run_git("add", "--", *files, check=True)
     run_git("commit", "-m", "test: conflict-gen %s 本地(local)" % label, check=True)
 
     # 线上分支提交
     run_git("checkout", "-B", BRANCH_REMOTE, BRANCH_BASE, check=True)
-    write_version_files(out_dir_rel, scenario_keys, "remote", args.extra_rows)
+    write_version_files(out_dir_rel, scenario_keys, "remote", extra_rows, conflict_rows)
     run_git("add", "--", *files, check=True)
     run_git("commit", "-m", "test: conflict-gen %s 线上(remote)" % label, check=True)
 
@@ -1520,7 +1843,8 @@ def do_generate(args, scenario_keys):
         "scenarios": scenario_keys,
         "files": files,
         "out_dir": out_dir_rel,
-        "extra_rows": args.extra_rows,
+        "extra_rows": {key: scenario_extra_rows(key, extra_rows) for key in scenario_keys},
+        "conflict_rows": {key: scenario_conflict_rows(key, conflict_rows) for key in scenario_keys},
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }
     save_state(state)
@@ -1535,11 +1859,22 @@ def print_generated_summary(state):
     print("  本地 local / ours  : %s" % BRANCH_LOCAL)
     print("  基准 base          : %s" % BRANCH_BASE)
     print("  线上 remote / theirs: %s" % BRANCH_REMOTE)
+    extra_map = state.get("extra_rows")
+    conflict_map = state.get("conflict_rows")
     for key in state["scenarios"]:
         scenario = SCENARIOS[key]
         print("")
         for filename, _ in scenario_file_specs(key):
             print("[%s] %s/%s" % (scenario["title"], state["out_dir"], filename))
+        if isinstance(extra_map, dict):
+            rows = extra_map.get(key, 0)
+        else:
+            rows = extra_map or 0
+        if key == "large":
+            conflicts = conflict_map.get(key, 0) if isinstance(conflict_map, dict) else 0
+            print("  数据行数: %d，冲突行数: %d" % (rows, conflicts))
+        elif rows:
+            print("  额外填充行: %d" % rows)
         print("  %s" % scenario["summary"])
         for detail in scenario["details"]:
             print("  - %s" % detail)
@@ -1610,11 +1945,14 @@ def print_help():
         "  addrow / addcol / add  快捷组合（addrow=前两个，addcol=后两个，add=四个）",
         "  luban    Luban 格式配置表（两张 xlsx，4 行表头）：覆盖行/列/删除行/删除列冲突",
         "  cs       .cs 文件冲突：标准文本冲突标记（<<<<<<< ======= >>>>>>>）",
-        "  all      生成以上全部场景（含 Luban 两张配置表和 .cs 文件）",
+        "  large    Excel 大文件：8 张大表（行/列/新增行/新增列/删除行/删除列），默认每张 %d 行、%d 行冲突，冲突从上到下均匀分布" % (DEFAULT_LARGE_ROWS, DEFAULT_LARGE_CONFLICTS),
+        "  all      生成以上全部场景（含 Luban 两张配置表、.cs 文件和 large 大文件）",
         "",
         "选项:",
         "  -d, --dir <目录>         生成目录（仓库内相对路径，默认 ConflictTest）",
-        "  -n, --extra-rows <数量>  额外附加 N 行相同填充数据，模拟大表（默认 0）",
+        "  -n, --extra-rows <数量>  其他场景：额外附加 N 行填充数据（默认 0）；large 场景：每张表的数据行数（默认 %d，最多 %d）"
+        % (DEFAULT_LARGE_ROWS, MAX_EXTRA_ROWS),
+        "  -r, --conflict-rows <数量>  large 场景每张表的冲突行数（默认 %d，不能超过数据行数的一半）" % DEFAULT_LARGE_CONFLICTS,
         "  -f, --force              清理前自动备份非本脚本产生的改动",
         "  -c, --clean              中止冲突并恢复干净工作区",
         "  -s, --status             查看当前冲突状态",
@@ -1630,6 +1968,8 @@ def print_help():
         "  gen_conflict.bat addcol-diff addcol-same",
         "  gen_conflict.bat luban",
         "  gen_conflict.bat cs",
+        "  gen_conflict.bat large",
+        "  gen_conflict.bat large -n 200000 -r 1000",
         "  gen_conflict.bat all",
         "  gen_conflict.bat --status",
         "  gen_conflict.bat --clean",
@@ -1654,7 +1994,8 @@ def build_parser():
     parser = argparse.ArgumentParser(prog="gen_conflict.bat", add_help=False)
     parser.add_argument("scenarios", nargs="*")
     parser.add_argument("-d", "--dir", dest="out_dir", default=DEFAULT_DIR)
-    parser.add_argument("-n", "--extra-rows", dest="extra_rows", type=int, default=0)
+    parser.add_argument("-n", "--extra-rows", dest="extra_rows", type=int, default=None)
+    parser.add_argument("-r", "--conflict-rows", dest="conflict_rows", type=int, default=None)
     parser.add_argument("-f", "--force", action="store_true")
     parser.add_argument("-c", "--clean", action="store_true")
     parser.add_argument("-s", "--status", action="store_true")
