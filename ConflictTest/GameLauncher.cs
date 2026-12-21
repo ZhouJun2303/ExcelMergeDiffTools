@@ -11,7 +11,7 @@ namespace Hlwd.AO
         public static GameLauncher Instance;
 
         private Fsm _fsm = new Fsm();
-        private int _retryCount = 3;
+        private int _retryCount = 5;
         private readonly List<string> _loadedModules = new List<string>();
 
         private void Awake()
@@ -24,8 +24,8 @@ namespace Hlwd.AO
         private void InitFsm()
         {
             _fsm.AddState(new ProcedureGetGBABTestParams(GameProcedureState.InitABTest, _fsm));
-            _fsm.AddState(new ProcedureCheckHotfix(GameProcedureState.CheckHotfix, _fsm));
-            _fsm.AddState(new ProcedureDownloadAssets(GameProcedureState.DownloadAssets, _fsm));
+            _fsm.AddState(new ProcedureCheckHotfix(GameProcedureState.CheckHotfix, _fsm, force: true));
+            _fsm.AddState(new ProcedureDownloadAssets(GameProcedureState.DownloadAssets, _fsm, retry: 3));
             _fsm.AddState(new ProcedureStartGame(GameProcedureState.StartGame, _fsm));
             _fsm.AddState(new ProcedureExitGame(GameProcedureState.ExitGame, _fsm));
             _fsm.StartFsm(GameProcedureState.Launch);
@@ -33,7 +33,7 @@ namespace Hlwd.AO
 
         public int GetRetryCount()
         {
-            return _retryCount;
+            return Mathf.Max(0, _retryCount);
         }
 
         public void SetRetryCount(int count)
@@ -43,7 +43,7 @@ namespace Hlwd.AO
 
         public bool IsModuleLoaded(string name)
         {
-            return _loadedModules.Contains(name);
+            return !string.IsNullOrEmpty(name) && _loadedModules.Contains(name);
         }
 
         public void RegisterModule(string name)
@@ -56,7 +56,7 @@ namespace Hlwd.AO
 
         public void OnApplicationQuit()
         {
-            Debug.Log("GameLauncher quit");
+            Debug.Log("GameLauncher quit (local)");
             Instance = null;
         }
     }
