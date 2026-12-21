@@ -40,6 +40,8 @@ DEFAULT_DIR = "ConflictTest"
 ATTR_FILE = ".gitattributes"
 ATTR_CONTENT = "*.xlsx binary\n"
 
+DEFAULT_LARGE_ROWS = 20000
+MAX_EXTRA_ROWS = 200000
 
 SCENARIO_ORDER = [
     "row",
@@ -52,7 +54,11 @@ SCENARIO_ORDER = [
     "addcol-same",
     "luban",
     "cs",
+    "large",
 ]
+
+# 不包含在 all 里的场景（大文件仅按需生成）
+EXCLUDED_FROM_ALL = ("large",)
 
 SCENARIOS = {
     "row": {
@@ -830,6 +836,62 @@ def _register_add_scenarios():
 _register_add_scenarios()
 
 
+def _build_large_scenario():
+    headers = ["Key", "名称", "数值", "备注", "类型", "权重", "描述", "标签"]
+    base_rows = [
+        ["k1", "苹果", "10", "基准", "Food", "100", "基准描述", "基准A"],
+        ["k2", "香蕉", "20", "基准", "Food", "200", "基准描述", "基准B"],
+        ["k3", "橙子", "30", "基准", "Material", "300", "基准描述", "基准C"],
+        ["k4", "葡萄", "40", "基准", "Food", "400", "基准描述", "基准D"],
+        ["k5", "西瓜", "50", "基准", "Food", "500", "基准描述", "基准E"],
+        ["k6", "草莓", "60", "基准", "Food", "600", "基准描述", "基准F"],
+        ["k7", "芒果", "70", "基准", "Food", "700", "基准描述", "基准G"],
+        ["k8", "蓝莓", "80", "基准", "Material", "800", "基准描述", "基准H"],
+    ]
+    local_rows = [
+        ["k1", "苹果", "10", "基准", "Food", "100", "基准描述", "基准A"],
+        ["k2", "本地香蕉", "20", "基准", "Food", "200", "基准描述", "基准B"],
+        ["k3", "橙子", "330", "基准", "Material", "300", "基准描述", "基准C"],
+        ["k4", "本地葡萄", "40", "基准", "Food", "400", "基准描述", "基准D"],
+        ["k5", "本地西瓜", "50", "基准", "Food", "500", "基准描述", "基准E"],
+        ["k6", "草莓", "60", "基准", "Food", "600", "基准描述", "基准F"],
+        ["k7", "芒果", "70", "基准", "Food", "700", "基准描述", "基准G"],
+        ["k8", "蓝莓", "80", "基准", "Material", "800", "基准描述", "基准H"],
+    ]
+    remote_rows = [
+        ["k1", "苹果", "10", "基准", "Food", "100", "基准描述", "基准A"],
+        ["k2", "香蕉", "20", "线上备注k2", "Food", "200", "基准描述", "基准B"],
+        ["k3", "橙子", "30", "线上备注k3", "Material", "300", "基准描述", "基准C"],
+        ["k4", "葡萄", "40", "线上备注k4", "Food", "400", "基准描述", "基准D"],
+        ["k5", "西瓜", "50", "基准", "Food", "500", "基准描述", "基准E"],
+        ["k6", "草莓", "60", "线上备注k6", "Food", "600", "基准描述", "基准F"],
+        ["k7", "芒果", "70", "基准", "Food", "700", "基准描述", "基准G"],
+        ["k8", "蓝莓", "80", "基准", "Material", "800", "基准描述", "基准H"],
+    ]
+    return {
+        "aliases": ["large", "big", "bigfile", "big-file", "excel大文件", "大文件", "大表", "性能", "性能测试", "perf"],
+        "file": "Excel大文件.xlsx",
+        "title": "Excel 大文件",
+        "summary": "Excel 大文件（性能测试）：在纯行冲突基础上附加大量相同填充行，用于测试大文件的打开/对比/合并性能。",
+        "details": [
+            "k2 / k3 / k4：两侧修改同一行的不同列 → 行修改冲突",
+            "k5：仅本地修改“名称” → 自动采用本地（非冲突）",
+            "k6：仅线上修改“备注” → 自动采用线上（非冲突）",
+            "k1 / k7 / k8：两侧均未修改（对照）",
+            "数据行之后附加 N 行相同填充数据（默认 %d 行，可用 -n/--extra-rows 调整，最多 %d 行）"
+            % (DEFAULT_LARGE_ROWS, MAX_EXTRA_ROWS),
+        ],
+        "versions": {
+            "base": {"headers": headers, "rows": base_rows},
+            "local": {"headers": headers, "rows": local_rows},
+            "remote": {"headers": headers, "rows": remote_rows},
+        },
+    }
+
+
+SCENARIOS["large"] = _build_large_scenario()
+
+
 class ScriptError(RuntimeError):
     pass
 
@@ -1238,7 +1300,7 @@ def resolve_scenarios(tokens):
                 continue
             low = token.lower()
             if low in ("all", "全部", "*"):
-                keys = list(SCENARIO_ORDER)
+                keys = [k for k in SCENARIO_ORDER if k not in EXCLUDED_FROM_ALL]
             elif low in group_map:
                 keys = group_map[low]
             elif low in alias_map:
@@ -1437,10 +1499,13 @@ def clean_existing_targets(out_dir_rel, scenario_keys):
 
 def do_generate(args, scenario_keys):
     out_dir_rel = normalize_dir(args.out_dir)
-    if args.extra_rows < 0:
+    extra_rows = args.extra_rows
+    if extra_rows is None:
+        extra_rows = DEFAULT_LARGE_ROWS if "large" in scenario_keys else 0
+    if extra_rows < 0:
         fatal("--extra-rows 不能为负数")
-    if args.extra_rows > 50000:
-        fatal("--extra-rows 过大（最多 50000）")
+    if extra_rows > MAX_EXTRA_ROWS:
+        fatal("--extra-rows 过大（最多 %d）" % MAX_EXTRA_ROWS)
 
     state = load_state()
     base_branch = determine_base_branch(state)
@@ -1460,19 +1525,19 @@ def do_generate(args, scenario_keys):
     run_git("checkout", "-B", BRANCH_BASE, base_branch, check=True)
     with open(str(REPO_ROOT / attr_rel), "w", encoding="utf-8", newline="\n") as attr_file:
         attr_file.write(ATTR_CONTENT)
-    write_version_files(out_dir_rel, scenario_keys, "base", args.extra_rows)
+    write_version_files(out_dir_rel, scenario_keys, "base", extra_rows)
     run_git("add", "--", attr_rel, *files, check=True)
     run_git("commit", "-m", "test: conflict-gen %s 基准(base)" % label, check=True)
 
     # 本地分支提交
     run_git("checkout", "-B", BRANCH_LOCAL, BRANCH_BASE, check=True)
-    write_version_files(out_dir_rel, scenario_keys, "local", args.extra_rows)
+    write_version_files(out_dir_rel, scenario_keys, "local", extra_rows)
     run_git("add", "--", *files, check=True)
     run_git("commit", "-m", "test: conflict-gen %s 本地(local)" % label, check=True)
 
     # 线上分支提交
     run_git("checkout", "-B", BRANCH_REMOTE, BRANCH_BASE, check=True)
-    write_version_files(out_dir_rel, scenario_keys, "remote", args.extra_rows)
+    write_version_files(out_dir_rel, scenario_keys, "remote", extra_rows)
     run_git("add", "--", *files, check=True)
     run_git("commit", "-m", "test: conflict-gen %s 线上(remote)" % label, check=True)
 
@@ -1520,7 +1585,7 @@ def do_generate(args, scenario_keys):
         "scenarios": scenario_keys,
         "files": files,
         "out_dir": out_dir_rel,
-        "extra_rows": args.extra_rows,
+        "extra_rows": extra_rows,
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }
     save_state(state)
@@ -1531,6 +1596,8 @@ def print_generated_summary(state):
     print("=" * 66)
     print("已生成冲突场景: %s" % "、".join(SCENARIOS[k]["title"] for k in state["scenarios"]))
     print("输出目录: %s" % (REPO_ROOT / state["out_dir"]))
+    if state.get("extra_rows"):
+        print("额外填充行: %d" % state["extra_rows"])
     print("仓库状态: 合并冲突待解决（未合并文件可在 AweGit / Fork 中直接打开处理）")
     print("  本地 local / ours  : %s" % BRANCH_LOCAL)
     print("  基准 base          : %s" % BRANCH_BASE)
@@ -1610,11 +1677,13 @@ def print_help():
         "  addrow / addcol / add  快捷组合（addrow=前两个，addcol=后两个，add=四个）",
         "  luban    Luban 格式配置表（两张 xlsx，4 行表头）：覆盖行/列/删除行/删除列冲突",
         "  cs       .cs 文件冲突：标准文本冲突标记（<<<<<<< ======= >>>>>>>）",
-        "  all      生成以上全部场景（含 Luban 两张配置表和 .cs 文件）",
+        "  large    Excel 大文件：在纯行冲突基础上附加大量填充行，用于性能测试（默认 %d 行，可用 -n 覆盖）" % DEFAULT_LARGE_ROWS,
+        "  all      生成以上全部场景（不含 large 大文件）",
         "",
         "选项:",
         "  -d, --dir <目录>         生成目录（仓库内相对路径，默认 ConflictTest）",
-        "  -n, --extra-rows <数量>  额外附加 N 行相同填充数据，模拟大表（默认 0）",
+        "  -n, --extra-rows <数量>  额外附加 N 行相同填充数据，模拟大表（默认 0；large 默认 %d，最多 %d）"
+        % (DEFAULT_LARGE_ROWS, MAX_EXTRA_ROWS),
         "  -f, --force              清理前自动备份非本脚本产生的改动",
         "  -c, --clean              中止冲突并恢复干净工作区",
         "  -s, --status             查看当前冲突状态",
@@ -1630,6 +1699,8 @@ def print_help():
         "  gen_conflict.bat addcol-diff addcol-same",
         "  gen_conflict.bat luban",
         "  gen_conflict.bat cs",
+        "  gen_conflict.bat large",
+        "  gen_conflict.bat large -n 50000",
         "  gen_conflict.bat all",
         "  gen_conflict.bat --status",
         "  gen_conflict.bat --clean",
@@ -1654,7 +1725,7 @@ def build_parser():
     parser = argparse.ArgumentParser(prog="gen_conflict.bat", add_help=False)
     parser.add_argument("scenarios", nargs="*")
     parser.add_argument("-d", "--dir", dest="out_dir", default=DEFAULT_DIR)
-    parser.add_argument("-n", "--extra-rows", dest="extra_rows", type=int, default=0)
+    parser.add_argument("-n", "--extra-rows", dest="extra_rows", type=int, default=None)
     parser.add_argument("-f", "--force", action="store_true")
     parser.add_argument("-c", "--clean", action="store_true")
     parser.add_argument("-s", "--status", action="store_true")

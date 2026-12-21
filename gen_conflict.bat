@@ -45,8 +45,9 @@ echo   8. 新增列-同一列  (addcol-same)
 echo   9. Luban 配置表 x2  (luban)
 echo  10. C# 文件冲突  (cs)
 echo  11. 全部冲突  (all)
-echo  12. 查看当前冲突状态
-echo  13. 清理并恢复干净工作区
+echo  12. Excel 大文件-性能测试  (large)
+echo  13. 查看当前冲突状态
+echo  14. 清理并恢复干净工作区
 echo   0. 退出
 echo ============================================================
 set "CHOICE="
@@ -64,15 +65,24 @@ if "%CHOICE%"=="8" set "ARGS=addcol-same"
 if "%CHOICE%"=="9" set "ARGS=luban"
 if "%CHOICE%"=="10" set "ARGS=cs"
 if "%CHOICE%"=="11" set "ARGS=all"
-if "%CHOICE%"=="12" set "ARGS=--status"
-if "%CHOICE%"=="13" set "ARGS=--clean"
+if "%CHOICE%"=="12" goto large
+if "%CHOICE%"=="13" set "ARGS=--status"
+if "%CHOICE%"=="14" set "ARGS=--clean"
 if "%CHOICE%"=="0" exit /b 0
 if not defined ARGS (
     echo 无效选项，请重新输入。
     echo.
     goto menu
 )
+goto run
 
+:large
+set "ROWS="
+set /p "ROWS=请输入填充行数，模拟大表大小 (默认 20000，最多 200000): "
+if not defined ROWS set "ROWS=20000"
+set "ARGS=large -n %ROWS%"
+
+:run
 echo.
 %PY_CMD% "%~dp0gen_conflict.py" %ARGS%
 echo.
