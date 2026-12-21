@@ -41,7 +41,18 @@ ATTR_FILE = ".gitattributes"
 ATTR_CONTENT = "*.xlsx binary\n"
 
 
-SCENARIO_ORDER = ["row", "col", "delrow", "delcol", "luban", "cs"]
+SCENARIO_ORDER = [
+    "row",
+    "col",
+    "delrow",
+    "delcol",
+    "addrow-diff",
+    "addrow-same",
+    "addcol-diff",
+    "addcol-same",
+    "luban",
+    "cs",
+]
 
 SCENARIOS = {
     "row": {
@@ -641,6 +652,184 @@ namespace Hlwd.AO
 SCENARIOS["cs"] = _build_cs_scenario()
 
 
+def _register_add_scenarios():
+    def make(aliases, filename, title, summary, details,
+             base_headers, base_rows, local_headers, local_rows, remote_headers, remote_rows):
+        return {
+            "aliases": aliases,
+            "file": filename,
+            "title": title,
+            "summary": summary,
+            "details": details,
+            "versions": {
+                "base": {"headers": base_headers, "rows": base_rows},
+                "local": {"headers": local_headers, "rows": local_rows},
+                "remote": {"headers": remote_headers, "rows": remote_rows},
+            },
+        }
+
+    base_headers = ["Key", "名称", "数值", "备注"]
+    base_rows = [
+        ["k1", "苹果", "10", "基准"],
+        ["k2", "香蕉", "20", "基准"],
+        ["k3", "橙子", "30", "基准"],
+        ["k4", "葡萄", "40", "基准"],
+        ["k5", "西瓜", "50", "基准"],
+        ["k6", "草莓", "60", "基准"],
+    ]
+
+    SCENARIOS["addrow-diff"] = make(
+        ["addrow-diff", "addrowdiff", "addrow_diff", "row-add-diff",
+         "新增行不同行", "新增行-不同行", "行新增不同行", "新增行不同"],
+        "新增行-不同行.xlsx",
+        "新增行（不同行）",
+        "新增行-不同行：本地与线上各自新增不同的行，key 与插入位置都不同，不应产生新增冲突。",
+        [
+            "本地新增：k1-local（插在 k1 后）、k4-local（插在 k4 后）",
+            "线上新增：k3-remote（插在 k3 后）、k6-remote（插在 k6 后）",
+            "两侧新增行的 key 和位置都不同 → 不应产生新增冲突，合并结果应同时保留 4 行",
+            "原 k1~k6 数据未修改",
+        ],
+        base_headers, base_rows,
+        base_headers,
+        [
+            ["k1", "苹果", "10", "基准"],
+            ["k1-local", "本地新增1", "101", "本地新增"],
+            ["k2", "香蕉", "20", "基准"],
+            ["k3", "橙子", "30", "基准"],
+            ["k4", "葡萄", "40", "基准"],
+            ["k4-local", "本地新增2", "401", "本地新增"],
+            ["k5", "西瓜", "50", "基准"],
+            ["k6", "草莓", "60", "基准"],
+        ],
+        base_headers,
+        [
+            ["k1", "苹果", "10", "基准"],
+            ["k2", "香蕉", "20", "基准"],
+            ["k3", "橙子", "30", "基准"],
+            ["k3-remote", "线上新增1", "301", "线上新增"],
+            ["k4", "葡萄", "40", "基准"],
+            ["k5", "西瓜", "50", "基准"],
+            ["k6", "草莓", "60", "基准"],
+            ["k6-remote", "线上新增2", "601", "线上新增"],
+        ],
+    )
+
+    row_same_base = [
+        ["k1", "苹果", "10", "基准"],
+        ["k2", "香蕉", "20", "基准"],
+        ["k3", "橙子", "30", "基准"],
+        ["k4", "葡萄", "40", "基准"],
+        ["k5", "西瓜", "50", "基准"],
+    ]
+    SCENARIOS["addrow-same"] = make(
+        ["addrow-same", "addrowsame", "addrow_same", "row-add-same",
+         "新增行同一行", "新增行-同一行", "新增行同行", "新增行相同"],
+        "新增行-同一行.xlsx",
+        "新增行（同一行）",
+        "新增行-同一行：两侧在同一位置新增同一 key，值不同为新增冲突，值相同为两边同增。",
+        [
+            "k1-new：本地与线上都在 k1 后新增同一 key，但内容不同 → 新增冲突（行）",
+            "k3-same：本地与线上都在 k3 后新增同一 key 且内容相同 → 两边同增，无冲突",
+            "原 k1~k5 数据未修改",
+        ],
+        base_headers, row_same_base,
+        base_headers,
+        [
+            ["k1", "苹果", "10", "基准"],
+            ["k1-new", "本地新增", "100", "本地"],
+            ["k2", "香蕉", "20", "基准"],
+            ["k3", "橙子", "30", "基准"],
+            ["k3-same", "共同新增", "300", "一致"],
+            ["k4", "葡萄", "40", "基准"],
+            ["k5", "西瓜", "50", "基准"],
+        ],
+        base_headers,
+        [
+            ["k1", "苹果", "10", "基准"],
+            ["k1-new", "线上新增", "200", "线上"],
+            ["k2", "香蕉", "20", "基准"],
+            ["k3", "橙子", "30", "基准"],
+            ["k3-same", "共同新增", "300", "一致"],
+            ["k4", "葡萄", "40", "基准"],
+            ["k5", "西瓜", "50", "基准"],
+        ],
+    )
+
+    col_base_headers = ["Key", "名称", "数值", "备注"]
+    col_base_rows = [
+        ["k1", "苹果", "10", "基准"],
+        ["k2", "香蕉", "20", "基准"],
+        ["k3", "橙子", "30", "基准"],
+        ["k4", "葡萄", "40", "基准"],
+    ]
+    SCENARIOS["addcol-diff"] = make(
+        ["addcol-diff", "addcoldiff", "addcol_diff", "col-add-diff",
+         "新增列不同列", "新增列-不同列", "新增列不同"],
+        "新增列-不同列.xlsx",
+        "新增列（不同列）",
+        "新增列-不同列：本地与线上各自新增不同的列，列名与插入位置都不同，不应产生新增列冲突。",
+        [
+            "本地新增列：本地扩展（追加在“备注”后，第 5 列），值 本地L1~本地L4",
+            "线上新增列：线上扩展（插入在“名称”后，第 3 列），值 线上R1~线上R4",
+            "两侧新增列的表头名和位置都不同 → 不应产生新增列冲突，合并结果应同时保留两列",
+            "原有 Key / 名称 / 数值 / 备注 未修改",
+        ],
+        col_base_headers, col_base_rows,
+        ["Key", "名称", "数值", "备注", "本地扩展"],
+        [
+            ["k1", "苹果", "10", "基准", "本地L1"],
+            ["k2", "香蕉", "20", "基准", "本地L2"],
+            ["k3", "橙子", "30", "基准", "本地L3"],
+            ["k4", "葡萄", "40", "基准", "本地L4"],
+        ],
+        ["Key", "名称", "线上扩展", "数值", "备注"],
+        [
+            ["k1", "苹果", "线上R1", "10", "基准"],
+            ["k2", "香蕉", "线上R2", "20", "基准"],
+            ["k3", "橙子", "线上R3", "30", "基准"],
+            ["k4", "葡萄", "线上R4", "40", "基准"],
+        ],
+    )
+
+    SCENARIOS["addcol-same"] = make(
+        ["addcol-same", "addcolsame", "addcol_same", "col-add-same",
+         "新增列同一列", "新增列统一列", "新增列-同一列", "新增列同列", "新增列相同"],
+        "新增列-同一列.xlsx",
+        "新增列（同一列）",
+        "新增列-同一列：两侧在同一位置新增同名列，值不同为列冲突，值相同为两边同增。",
+        [
+            "活动加成：两侧都在第 4 列新增同名列，但值不同 → 新增列冲突",
+            "备注：两侧都在第 5 列新增同名列且值相同 → 两边同增列，无冲突",
+            "原有 Key / 名称 / 数值 未修改",
+        ],
+        ["Key", "名称", "数值"],
+        [
+            ["k1", "苹果", "10"],
+            ["k2", "香蕉", "20"],
+            ["k3", "橙子", "30"],
+            ["k4", "葡萄", "40"],
+        ],
+        ["Key", "名称", "数值", "活动加成", "备注"],
+        [
+            ["k1", "苹果", "10", "本地A", "一致1"],
+            ["k2", "香蕉", "20", "本地B", "一致2"],
+            ["k3", "橙子", "30", "本地C", "一致3"],
+            ["k4", "葡萄", "40", "本地D", "一致4"],
+        ],
+        ["Key", "名称", "数值", "活动加成", "备注"],
+        [
+            ["k1", "苹果", "10", "线上A", "一致1"],
+            ["k2", "香蕉", "20", "线上B", "一致2"],
+            ["k3", "橙子", "30", "线上C", "一致3"],
+            ["k4", "葡萄", "40", "线上D", "一致4"],
+        ],
+    )
+
+
+_register_add_scenarios()
+
+
 class ScriptError(RuntimeError):
     pass
 
@@ -1030,6 +1219,17 @@ def resolve_scenarios(tokens):
         for alias in SCENARIOS[key]["aliases"]:
             alias_map[alias.lower()] = key
 
+    group_map = {
+        "addrow": ["addrow-diff", "addrow-same"],
+        "addrows": ["addrow-diff", "addrow-same"],
+        "新增行": ["addrow-diff", "addrow-same"],
+        "addcol": ["addcol-diff", "addcol-same"],
+        "addcols": ["addcol-diff", "addcol-same"],
+        "新增列": ["addcol-diff", "addcol-same"],
+        "add": ["addrow-diff", "addrow-same", "addcol-diff", "addcol-same"],
+        "新增": ["addrow-diff", "addrow-same", "addcol-diff", "addcol-same"],
+    }
+
     selected = []
     for raw in tokens:
         for token in re.split(r"[,+]", raw):
@@ -1039,6 +1239,8 @@ def resolve_scenarios(tokens):
             low = token.lower()
             if low in ("all", "全部", "*"):
                 keys = list(SCENARIO_ORDER)
+            elif low in group_map:
+                keys = group_map[low]
             elif low in alias_map:
                 keys = [alias_map[low]]
             else:
@@ -1401,6 +1603,11 @@ def print_help():
         "  col      列冲突：同列不同行修改",
         "  delrow   删除行：本地删/线上改、线上删/本地改、单侧删行",
         "  delcol   删除列：本地删列/线上改列、线上删列/本地改列、单侧删列",
+        "  addrow-diff  新增行-不同行：两侧新增不同的行（key 与位置都不同），无新增冲突",
+        "  addrow-same  新增行-同一行：两侧同位置新增同一 key（异值冲突，同值同增）",
+        "  addcol-diff  新增列-不同列：两侧新增不同的列（列名与位置都不同），无新增列冲突",
+        "  addcol-same  新增列-同一列：两侧同位置新增同名列（异值冲突，同值同增）",
+        "  addrow / addcol / add  快捷组合（addrow=前两个，addcol=后两个，add=四个）",
         "  luban    Luban 格式配置表（两张 xlsx，4 行表头）：覆盖行/列/删除行/删除列冲突",
         "  cs       .cs 文件冲突：标准文本冲突标记（<<<<<<< ======= >>>>>>>）",
         "  all      生成以上全部场景（含 Luban 两张配置表和 .cs 文件）",
@@ -1418,6 +1625,9 @@ def print_help():
         "  gen_conflict.bat row",
         "  gen_conflict.bat col --extra-rows 100",
         "  gen_conflict.bat delrow delcol",
+        "  gen_conflict.bat addrow-diff",
+        "  gen_conflict.bat addrow-same",
+        "  gen_conflict.bat addcol-diff addcol-same",
         "  gen_conflict.bat luban",
         "  gen_conflict.bat cs",
         "  gen_conflict.bat all",

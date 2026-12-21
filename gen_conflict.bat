@@ -38,11 +38,15 @@ echo   1. 纯行冲突  (row)
 echo   2. 列冲突    (col)
 echo   3. 删除行    (delrow)
 echo   4. 删除列    (delcol)
-echo   5. Luban 配置表 x2  (luban)
-echo   6. C# 文件冲突  (cs)
-echo   7. 全部冲突  (all)
-echo   8. 查看当前冲突状态
-echo   9. 清理并恢复干净工作区
+echo   5. 新增行-不同行  (addrow-diff)
+echo   6. 新增行-同一行  (addrow-same)
+echo   7. 新增列-不同列  (addcol-diff)
+echo   8. 新增列-同一列  (addcol-same)
+echo   9. Luban 配置表 x2  (luban)
+echo  10. C# 文件冲突  (cs)
+echo  11. 全部冲突  (all)
+echo  12. 查看当前冲突状态
+echo  13. 清理并恢复干净工作区
 echo   0. 退出
 echo ============================================================
 set "CHOICE="
@@ -53,11 +57,15 @@ if "%CHOICE%"=="1" set "ARGS=row"
 if "%CHOICE%"=="2" set "ARGS=col"
 if "%CHOICE%"=="3" set "ARGS=delrow"
 if "%CHOICE%"=="4" set "ARGS=delcol"
-if "%CHOICE%"=="5" set "ARGS=luban"
-if "%CHOICE%"=="6" set "ARGS=cs"
-if "%CHOICE%"=="7" set "ARGS=all"
-if "%CHOICE%"=="8" set "ARGS=--status"
-if "%CHOICE%"=="9" set "ARGS=--clean"
+if "%CHOICE%"=="5" set "ARGS=addrow-diff"
+if "%CHOICE%"=="6" set "ARGS=addrow-same"
+if "%CHOICE%"=="7" set "ARGS=addcol-diff"
+if "%CHOICE%"=="8" set "ARGS=addcol-same"
+if "%CHOICE%"=="9" set "ARGS=luban"
+if "%CHOICE%"=="10" set "ARGS=cs"
+if "%CHOICE%"=="11" set "ARGS=all"
+if "%CHOICE%"=="12" set "ARGS=--status"
+if "%CHOICE%"=="13" set "ARGS=--clean"
 if "%CHOICE%"=="0" exit /b 0
 if not defined ARGS (
     echo 无效选项，请重新输入。
