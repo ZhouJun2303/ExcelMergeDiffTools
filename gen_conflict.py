@@ -55,6 +55,8 @@ SCENARIO_ORDER = [
     "addcol-diff",
     "addcol-same",
     "luban",
+    "lang-addrow-diff",
+    "lang-addrow-same",
     "cs",
     "large",
 ]
@@ -435,6 +437,93 @@ def _build_luban_scenario():
 
 
 SCENARIOS["luban"] = _build_luban_scenario()
+
+
+def _build_lang_addrow_scenarios():
+    lang_headers = [
+        ["引导ID", "简体中文", "繁体中文", "英语", "日语"],
+        ["string", "string", "string", "string", "string"],
+        ["num=1", None, None, None, None],
+        ["Id", "ChineseSimplified", "ChineseTraditional", "English", "Japanese"],
+    ]
+    base_rows = [
+        ["UILoading_0", "检查版本号...", "檢查版本號...", "Checking patch number...", "バージョンを確認しています…"],
+        ["UILoading_1", "检查更新...", "檢查更新...", "Checking for patches...", "アップデートを確認しています…"],
+        ["UILoading_2", "解压资源", "解壓資源", "Unpacking resources...", "リソースを解凍しています"],
+        ["UILoading_3", "载入中", "載入中", "Loading...", "ロード中"],
+    ]
+
+    diff_local_rows = [
+        base_rows[0],
+        ["UILoading_Local_1", "本地引导文案一", "本地引導文案一", "Local loading text 1", "ローカル案内1"],
+        base_rows[1],
+        base_rows[2],
+        ["UILoading_Local_2", "本地引导文案二", "本地引導文案二", "Local loading text 2", "ローカル案内2"],
+        base_rows[3],
+    ]
+    diff_remote_rows = [
+        base_rows[0],
+        base_rows[1],
+        ["UILoading_Remote_1", "线上引导文案一", "線上引導文案一", "Remote loading text 1", "リモート案内1"],
+        base_rows[2],
+        base_rows[3],
+        ["UILoading_Remote_2", "线上引导文案二", "線上引導文案二", "Remote loading text 2", "リモート案内2"],
+    ]
+    SCENARIOS["lang-addrow-diff"] = {
+        "aliases": ["lang-addrow-diff", "langaddrowdiff", "lang-row-add-diff",
+                    "语言表新增行不同行", "语言表-新增行-不同行", "语言表新增行-不同行", "语言表新增行不同"],
+        "file": "Luban_语言表-新增行-不同行.xlsx",
+        "title": "语言表-新增行（不同行）",
+        "summary": "语言表新增行-不同行：Luban 语言表（4 行表头），本地与线上各自新增不同的行，key 与插入位置都不同，不应产生新增冲突。",
+        "details": [
+            "本地新增：UILoading_Local_1（插在 UILoading_0 后）、UILoading_Local_2（插在 UILoading_2 后）",
+            "线上新增：UILoading_Remote_1（插在 UILoading_1 后）、UILoading_Remote_2（插在 UILoading_3 后）",
+            "两侧新增行的 key 和位置都不同 → 不应产生新增冲突，合并结果应同时保留 4 行",
+            "原 UILoading_0~UILoading_3 数据未修改",
+        ],
+        "versions": {
+            "base": {"sheets": [_luban_sheet("TbLanguage", lang_headers + base_rows)]},
+            "local": {"sheets": [_luban_sheet("TbLanguage", lang_headers + diff_local_rows)]},
+            "remote": {"sheets": [_luban_sheet("TbLanguage", lang_headers + diff_remote_rows)]},
+        },
+    }
+
+    same_local_rows = [
+        base_rows[0],
+        ["UILoading_New", "新增提示（本地）", "新增提示（本地）", "New tip (Local)", "新規ヒント（ローカル）"],
+        base_rows[1],
+        base_rows[2],
+        ["UILoading_Same", "共同新增文案", "共同新增文案", "Shared new text", "共同追加テキスト"],
+        base_rows[3],
+    ]
+    same_remote_rows = [
+        base_rows[0],
+        ["UILoading_New", "新增提示（线上）", "新增提示（線上）", "New tip (Remote)", "新規ヒント（リモート）"],
+        base_rows[1],
+        base_rows[2],
+        ["UILoading_Same", "共同新增文案", "共同新增文案", "Shared new text", "共同追加テキスト"],
+        base_rows[3],
+    ]
+    SCENARIOS["lang-addrow-same"] = {
+        "aliases": ["lang-addrow-same", "langaddrowsame", "lang-row-add-same",
+                    "语言表新增行同一行", "语言表-新增行-同一行", "语言表新增行-同一行", "语言表新增行同行", "语言表新增行相同"],
+        "file": "Luban_语言表-新增行-同一行.xlsx",
+        "title": "语言表-新增行（同一行）",
+        "summary": "语言表新增行-同一行：Luban 语言表（4 行表头），两侧在同一位置新增同一 key，值不同为新增冲突，值相同为两边同增。",
+        "details": [
+            "UILoading_New：本地与线上都在 UILoading_0 后新增同一 key，但文案不同 → 新增冲突（行）",
+            "UILoading_Same：本地与线上都在 UILoading_2 后新增同一 key 且文案相同 → 两边同增，无冲突",
+            "原 UILoading_0~UILoading_3 数据未修改",
+        ],
+        "versions": {
+            "base": {"sheets": [_luban_sheet("TbLanguage", lang_headers + base_rows)]},
+            "local": {"sheets": [_luban_sheet("TbLanguage", lang_headers + same_local_rows)]},
+            "remote": {"sheets": [_luban_sheet("TbLanguage", lang_headers + same_remote_rows)]},
+        },
+    }
+
+
+_build_lang_addrow_scenarios()
 
 
 def _build_cs_scenario():
@@ -1944,9 +2033,11 @@ def print_help():
         "  addcol-same  新增列-同一列：两侧同位置新增同名列（异值冲突，同值同增）",
         "  addrow / addcol / add  快捷组合（addrow=前两个，addcol=后两个，add=四个）",
         "  luban    Luban 格式配置表（两张 xlsx，4 行表头）：覆盖行/列/删除行/删除列冲突",
+        "  lang-addrow-diff  语言表-新增行-不同行：Luban 语言表，两侧新增不同 key/位置的行，无新增冲突",
+        "  lang-addrow-same  语言表-新增行-同一行：Luban 语言表，同位置同 key 新增（异值冲突，同值同增）",
         "  cs       .cs 文件冲突：标准文本冲突标记（<<<<<<< ======= >>>>>>>）",
         "  large    Excel 大文件：8 张大表（行/列/新增行/新增列/删除行/删除列），默认每张 %d 行、%d 行冲突，冲突从上到下均匀分布" % (DEFAULT_LARGE_ROWS, DEFAULT_LARGE_CONFLICTS),
-        "  all      生成以上全部场景（含 Luban 两张配置表、.cs 文件和 large 大文件）",
+        "  all      生成以上全部场景（含 Luban 配置表、语言表新增行、.cs 文件和 large 大文件）",
         "",
         "选项:",
         "  -d, --dir <目录>         生成目录（仓库内相对路径，默认 ConflictTest）",
@@ -1967,6 +2058,8 @@ def print_help():
         "  gen_conflict.bat addrow-same",
         "  gen_conflict.bat addcol-diff addcol-same",
         "  gen_conflict.bat luban",
+        "  gen_conflict.bat lang-addrow-diff",
+        "  gen_conflict.bat lang-addrow-same",
         "  gen_conflict.bat cs",
         "  gen_conflict.bat large",
         "  gen_conflict.bat large -n 200000 -r 1000",

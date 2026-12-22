@@ -43,11 +43,13 @@ echo   6. 新增行-同一行  (addrow-same)
 echo   7. 新增列-不同列  (addcol-diff)
 echo   8. 新增列-同一列  (addcol-same)
 echo   9. Luban 配置表 x2  (luban)
-echo  10. C# 文件冲突  (cs)
-echo  11. 全部冲突  (all)
-echo  12. Excel 大文件-性能测试  (large，含 8 种大文件冲突)
-echo  13. 查看当前冲突状态
-echo  14. 清理并恢复干净工作区
+echo  10. 语言表-新增行-不同行  (lang-addrow-diff)
+echo  11. 语言表-新增行-同一行  (lang-addrow-same)
+echo  12. C# 文件冲突  (cs)
+echo  13. 全部冲突  (all)
+echo  14. Excel 大文件-性能测试  (large，含 8 种大文件冲突)
+echo  15. 查看当前冲突状态
+echo  16. 清理并恢复干净工作区
 echo   0. 退出
 echo ============================================================
 set "CHOICE="
@@ -63,11 +65,13 @@ if "%CHOICE%"=="6" set "ARGS=addrow-same"
 if "%CHOICE%"=="7" set "ARGS=addcol-diff"
 if "%CHOICE%"=="8" set "ARGS=addcol-same"
 if "%CHOICE%"=="9" set "ARGS=luban"
-if "%CHOICE%"=="10" set "ARGS=cs"
-if "%CHOICE%"=="11" set "ARGS=all"
-if "%CHOICE%"=="12" goto large
-if "%CHOICE%"=="13" set "ARGS=--status"
-if "%CHOICE%"=="14" set "ARGS=--clean"
+if "%CHOICE%"=="10" set "ARGS=lang-addrow-diff"
+if "%CHOICE%"=="11" set "ARGS=lang-addrow-same"
+if "%CHOICE%"=="12" set "ARGS=cs"
+if "%CHOICE%"=="13" set "ARGS=all"
+if "%CHOICE%"=="14" goto large
+if "%CHOICE%"=="15" set "ARGS=--status"
+if "%CHOICE%"=="16" set "ARGS=--clean"
 if "%CHOICE%"=="0" exit /b 0
 if not defined ARGS (
     echo 无效选项，请重新输入。
